@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta http-equiv="Content-Security-Policy"
+        content="default-src 'self'; connect-src https://api.github.com; img-src 'self' data:; style-src 'self'; script-src 'self'; object-src 'none'; base-uri 'self'">
+  <meta name="robots" content="noindex">
+  <title>Gifts</title>
+  <link rel="icon" href="icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="styles.css?v=2026.12.16-1">
+</head>
+<body>
+  <header class="top">
+    <div>
+      <h1><a href="#/">Gifts</a></h1>
+      <p id="status" class="status">Loading…</p>
+    </div>
+    <div class="actions">
+      <button id="refresh" type="button" class="btn">Refresh</button>
+      <a href="#/settings" class="btn">Settings</a>
+    </div>
+  </header>
+  <main id="view"></main>
+  <script type="module" src="js/app.js?v=2026.12.16-1"></script>
+</body>
+</html>
