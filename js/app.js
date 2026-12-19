@@ -1,10 +1,10 @@
 // Gift dashboard: the next 90 days of occasions. The closest one in full (every gift and its
 // Ordered / Arrived / Wrapped / Given marks); later ones with Keep ideas and last year's gifts.
-import { dashboard, rowLink } from "./model.js?v=2026.12.16-1";
-import { fetchAll, cached, hasToken } from "./github.js?v=2026.12.16-1";
-import { loadShared, saveShared, syncExpiry, expiryBanner, escapeHtml as h, TOKEN_HELP } from "./shared-auth.js?v=2026.12.16-1";
+import { dashboard, rowLink } from "./model.js?v=2026.12.19-1";
+import { fetchAll, cached, hasToken } from "./github.js?v=2026.12.19-1";
+import { loadShared, saveShared, syncExpiry, expiryBanner, escapeHtml as h, TOKEN_HELP } from "./shared-auth.js?v=2026.12.19-1";
 
-export const APP_VERSION = "2026.12.16-1";
+export const APP_VERSION = "2026.12.19-1";
 const DAYS = 90;
 const view = document.getElementById("view");
 const status = document.getElementById("status");
@@ -31,7 +31,8 @@ function fullCard(o, sheet) {
     <tr class="who"><td>${h(p.person)}</td><td class="n" colspan="4">${p.arrived} of ${p.rows.length} in</td></tr>` +
     p.rows.map((g) => {
       const link = rowLink(sheet, g);
-      const name = link ? `<a href="${h(link)}" target="_blank" rel="noopener">${h(g.gift)}</a>` : h(g.gift);
+      const code = g.code ? `<span class="code">${h(g.code)}</span> ` : "";
+      const name = code + (link ? `<a href="${h(link)}" target="_blank" rel="noopener">${h(g.gift)}</a>` : h(g.gift));
       return `<tr class="${!g.ordered ? "miss" : g.given ? "done" : ""}"><td class="g">${name}</td>
         <td class="m">${dot(g.ordered, "Ordered")}</td><td class="m">${dot(g.arrived, "Arrived")}</td>
         <td class="m">${dot(g.wrapped, "Wrapped")}</td><td class="m">${dot(g.given, "Given")}</td></tr>`;
