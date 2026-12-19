@@ -139,3 +139,28 @@ export function dashboard({ sheet, context, keepNote }, today = new Date(), days
     return { ...base, people };
   });
 }
+
+// Taps in the app are saved to data/marks.json and wait there until the sheet's Apps Script
+// copies them into the sheet. Each mark names its row, gift and person, so a row that moved is
+// skipped rather than ticking the wrong gift.
+export const FIELDS = ["ordered", "arrived", "wrapped", "given"];
+const sameGift = (m, g) => m.row === g.row && m.gift === g.gift && (m.for || "") === (g.for || "");
+
+// The sheet as the app should show it: each waiting mark over the sheet's value, flagged pending.
+export function applyMarks(sheet, marks = []) {
+  const live = marks.filter((m) => FIELDS.includes(m.field));
+  const gifts = (sheet?.gifts || []).map((g) => {
+    const mine = live.filter((m) => sameGift(m, g) && g[m.field] !== m.value);
+    if (!mine.length) return g;
+    const out = { ...g, pending: {} };
+    for (const m of mine) { out[m.field] = m.value; out.pending[m.field] = true; }
+    return out;
+  });
+  return { ...sheet, gifts };
+}
+
+// Add or replace the mark for one box; tapping back to the sheet's own value just cancels it.
+export function withMark(marks, mark, sheetValue) {
+  const rest = (marks || []).filter((m) => !(sameGift(m, mark) && m.field === mark.field));
+  return mark.value === sheetValue ? rest : [...rest, mark];
+}

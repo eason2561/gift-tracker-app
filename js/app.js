@@ -1,15 +1,17 @@
 // Gift dashboard: the next 90 days of occasions. The closest one in full (every gift and its
 // Ordered / Arrived / Wrapped / Given marks); later ones with Keep ideas and last year's gifts.
-import { dashboard, rowLink } from "./model.js?v=2026.12.19-1";
-import { fetchAll, cached, hasToken } from "./github.js?v=2026.12.19-1";
-import { loadShared, saveShared, syncExpiry, expiryBanner, escapeHtml as h, TOKEN_HELP } from "./shared-auth.js?v=2026.12.19-1";
+import { dashboard, rowLink, applyMarks, withMark, FIELDS } from "./model.js?v=2026.12.19-2";
+import { fetchAll, cached, hasToken, saveMarks, saveCache } from "./github.js?v=2026.12.19-2";
+import { loadShared, saveShared, syncExpiry, expiryBanner, escapeHtml as h, TOKEN_HELP } from "./shared-auth.js?v=2026.12.19-2";
 
-export const APP_VERSION = "2026.12.19-1";
+export const APP_VERSION = "2026.12.19-2";
 const DAYS = 90;
 const view = document.getElementById("view");
 const status = document.getElementById("status");
 let data = cached();
 let error = "";
+let note = "";
+let queue = Promise.resolve();
 
 const fmtDate = (d) => d.toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric" });
 const fmtTime = (s) => {
@@ -17,7 +19,13 @@ const fmtTime = (s) => {
   return isNaN(d) ? "" : d.toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
 };
 const pill = (n) => `<span class="days ${n <= 14 ? "red" : n <= 90 ? "amb" : "calm"}">${n === 0 ? "today" : n === 1 ? "1 day" : `${n} days`}</span>`;
-const dot = (on, label) => `<span class="dot${on ? " on" : ""}" role="img" aria-label="${label}: ${on ? "yes" : "no"}">${on ? "&#10003;" : ""}</span>`;
+const LABELS = { ordered: "Ordered", arrived: "Arrived", wrapped: "Wrapped", given: "Given" };
+// A tappable box. Dashed ring: tapped here, not in the sheet yet.
+const box = (g, field) => {
+  const on = Boolean(g[field]), wait = Boolean(g.pending?.[field]);
+  return `<button type="button" class="dot${on ? " on" : ""}${wait ? " pending" : ""}" data-row="${g.row}" data-field="${field}"
+    aria-pressed="${on}" aria-label="${LABELS[field]}: ${on ? "yes" : "no"}${wait ? " (saving to the sheet)" : ""}">${on ? "&#10003;" : ""}</button>`;
+};
 const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
 function fullCard(o, sheet) {
@@ -34,8 +42,7 @@ function fullCard(o, sheet) {
       const code = g.code ? `<span class="code">${h(g.code)}</span> ` : "";
       const name = code + (link ? `<a href="${h(link)}" target="_blank" rel="noopener">${h(g.gift)}</a>` : h(g.gift));
       return `<tr class="${!g.ordered ? "miss" : g.given ? "done" : ""}"><td class="g">${name}</td>
-        <td class="m">${dot(g.ordered, "Ordered")}</td><td class="m">${dot(g.arrived, "Arrived")}</td>
-        <td class="m">${dot(g.wrapped, "Wrapped")}</td><td class="m">${dot(g.given, "Given")}</td></tr>`;
+        ${FIELDS.map((f) => `<td class="m">${box(g, f)}</td>`).join("")}</tr>`;
     }).join("")).join("");
   const table = o.rows.length
     ? `${tiles}<table><thead><tr><th>Gift</th><th>Ord</th><th>Arr</th><th>Wrap</th><th>Given</th></tr></thead><tbody>${body}</tbody></table>`
@@ -63,8 +70,12 @@ function renderHome() {
     view.innerHTML = hasToken() ? "" : `<section class="card"><p>Add your GitHub token in <a href="#/settings">Settings</a> to load the gifts.</p></section>`;
     return;
   }
-  const list = dashboard(data, new Date(), DAYS);
-  status.textContent = error || `Next ${DAYS} days. Updated ${fmtTime(data.sheet?.updated)}`;
+  const list = dashboard({ ...data, sheet: applyMarks(data.sheet, data.marks) }, new Date(), DAYS);
+  const waiting = (data.marks || []).length;
+  const recent = (data.skipped || []).filter((m) => Date.now() - new Date(m.skipped || m.at) < 7 * 86400000);
+  status.textContent = error || note || `Next ${DAYS} days. Updated ${fmtTime(data.sheet?.updated)}` +
+    (waiting ? `. ${plural(waiting, "tap")} waiting for the sheet` : "") +
+    (recent.length ? `. ${plural(recent.length, "tap")} couldn't be matched to the sheet (rows moved): ${recent.map((m) => m.gift).join(", ")}` : "");
   status.classList.toggle("err", Boolean(error));
   view.innerHTML = expiryBanner() + (list.length
     ? list.map((o) => (o.full ? fullCard(o, data.sheet) : laterCard(o))).join("")
@@ -77,7 +88,7 @@ function renderSettings() {
   status.classList.remove("err");
   view.innerHTML = `<section class="card"><h2>GitHub token</h2>
     <p class="help">${TOKEN_HELP}</p>
-    <p class="help">This app also needs <strong>Gift-Tracker</strong> among the token's repositories (read is enough).</p>
+    <p class="help">This app also needs <strong>Gift-Tracker</strong> among the token's repositories (<strong>Contents: Read and write</strong>, so ticking a box can be saved).</p>
     <form id="tok" autocomplete="on">
       <input type="text" name="username" value="eason2561" autocomplete="username" hidden>
       <label for="token">Token</label>
@@ -113,7 +124,35 @@ async function load() {
   if (await syncExpiry()) route();
 }
 
-document.getElementById("refresh").addEventListener("click", load);
+// Tap a box: show it at once, save it to data/marks.json, and let the sheet's script copy it in.
+view.addEventListener("click", (e) => {
+  const b = e.target.closest("button.dot");
+  if (!b || !data) return;
+  const row = Number(b.dataset.row), field = b.dataset.field;
+  const g = data.sheet.gifts.find((x) => x.row === row);
+  if (!g || !FIELDS.includes(field)) return;
+  const shown = applyMarks(data.sheet, data.marks).gifts.find((x) => x.row === row);
+  const mark = { row, gift: g.gift, for: g.for, field, value: !shown[field], at: new Date().toISOString() };
+  const update = (marks) => withMark(marks, mark, g[field]);
+  data.marks = update(data.marks);
+  error = ""; note = "Saving…";
+  renderHome();
+  const label = `${g.gift} (${g.for}, row ${row}) ${mark.value ? "" : "not "}${field}`;
+  queue = queue.then(async () => {
+    try {
+      const saved = await saveMarks(update, label);
+      data.marks = saved.marks; data.skipped = saved.skipped;
+      saveCache(data);
+      note = "Saved. The sheet picks it up within about a minute.";
+    } catch (err) {
+      data.marks = withMark(data.marks, { ...mark, value: !mark.value }, !mark.value);   // undo on screen
+      note = ""; error = err.message;
+    }
+    if (location.hash !== "#/settings") renderHome();
+  });
+});
+
+document.getElementById("refresh").addEventListener("click", () => { note = ""; load(); });
 window.addEventListener("hashchange", route);
 route();
 load();
