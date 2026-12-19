@@ -1,10 +1,10 @@
 // Gift dashboard: the next 90 days of occasions. The closest one in full (every gift and its
 // Ordered / Arrived / Wrapped / Given marks); later ones with Keep ideas and last year's gifts.
-import { dashboard, rowLink, sheetLink, applyMarks, withMark, FIELDS } from "./model.js?v=2026.12.19-3";
-import { fetchAll, cached, hasToken, saveMarks, saveCache } from "./github.js?v=2026.12.19-3";
-import { loadShared, saveShared, syncExpiry, expiryBanner, escapeHtml as h, TOKEN_HELP } from "./shared-auth.js?v=2026.12.19-3";
+import { dashboard, rowLink, sheetLink, applyMarks, withMark, FIELDS } from "./model.js?v=2026.12.19-4";
+import { fetchAll, cached, hasToken, saveMarks, saveCache } from "./github.js?v=2026.12.19-4";
+import { loadShared, saveShared, syncExpiry, expiryBanner, escapeHtml as h, TOKEN_HELP } from "./shared-auth.js?v=2026.12.19-4";
 
-export const APP_VERSION = "2026.12.19-3";
+export const APP_VERSION = "2026.12.19-4";
 const DAYS = 90;
 const view = document.getElementById("view");
 const status = document.getElementById("status");
@@ -23,7 +23,7 @@ const LABELS = { ordered: "Ordered", arrived: "Arrived", wrapped: "Wrapped", giv
 // A tappable box. Dashed ring: tapped here, not in the sheet yet.
 const box = (g, field) => {
   const on = Boolean(g[field]), wait = Boolean(g.pending?.[field]);
-  return `<button type="button" class="dot${on ? " on" : ""}${wait ? " pending" : ""}" data-row="${g.row}" data-field="${field}"
+  return `<button type="button" class="dot${on ? " on" : ""}${wait ? " pending" : ""}" data-tab="${h(g.tab || "")}" data-row="${g.row}" data-field="${field}"
     aria-pressed="${on}" aria-label="${LABELS[field]}: ${on ? "yes" : "no"}${wait ? " (saving to the sheet)" : ""}">${on ? "&#10003;" : ""}</button>`;
 };
 const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
@@ -132,16 +132,17 @@ async function load() {
 view.addEventListener("click", (e) => {
   const b = e.target.closest("button.dot");
   if (!b || !data) return;
-  const row = Number(b.dataset.row), field = b.dataset.field;
-  const g = data.sheet.gifts.find((x) => x.row === row);
+  const row = Number(b.dataset.row), field = b.dataset.field, tab = b.dataset.tab || undefined;
+  const here = (x) => x.row === row && (x.tab || undefined) === tab;
+  const g = data.sheet.gifts.find(here);
   if (!g || !FIELDS.includes(field)) return;
-  const shown = applyMarks(data.sheet, data.marks).gifts.find((x) => x.row === row);
-  const mark = { row, gift: g.gift, for: g.for, field, value: !shown[field], at: new Date().toISOString() };
+  const shown = applyMarks(data.sheet, data.marks).gifts.find(here);
+  const mark = { tab, row, gift: g.gift, for: g.for, field, value: !shown[field], at: new Date().toISOString() };
   const update = (marks) => withMark(marks, mark, g[field]);
   data.marks = update(data.marks);
   error = ""; note = "Saving…";
   renderHome();
-  const label = `${g.gift} (${g.for}, row ${row}) ${mark.value ? "" : "not "}${field}`;
+  const label = `${g.gift} (${g.for}, ${tab ? tab + " " : ""}row ${row}) ${mark.value ? "" : "not "}${field}`;
   queue = queue.then(async () => {
     try {
       const saved = await saveMarks(update, label);

@@ -122,7 +122,7 @@ export function lastYear(person, occ, gifts, history) {
 // A link straight to the gift's row in the sheet.
 export function rowLink(sheet, row) {
   if (!sheet?.spreadsheetId || !row?.row) return "";
-  const gid = sheet.gid?.Gifts ?? 0;
+  const gid = sheet.gid?.[row.tab || "Gifts"] ?? sheet.gid?.Gifts ?? 0;
   return `https://docs.google.com/spreadsheets/d/${sheet.spreadsheetId}/edit#gid=${gid}&range=A${row.row}:L${row.row}`;
 }
 
@@ -146,10 +146,10 @@ export function dashboard({ sheet, context, keepNote }, today = new Date(), days
 }
 
 // Taps in the app are saved to data/marks.json and wait there until the sheet's Apps Script
-// copies them into the sheet. Each mark names its row, gift and person, so a row that moved is
-// skipped rather than ticking the wrong gift.
+// copies them into the sheet. Each mark names its tab ("Gifts 2026"), row, gift and person, so a
+// row that moved is skipped rather than ticking the wrong gift.
 export const FIELDS = ["ordered", "arrived", "wrapped", "given"];
-const sameGift = (m, g) => m.row === g.row && m.gift === g.gift && (m.for || "") === (g.for || "");
+const sameGift = (m, g) => (m.tab ?? g.tab) === g.tab && m.row === g.row && m.gift === g.gift && (m.for || "") === (g.for || "");
 
 // The sheet as the app should show it: each waiting mark over the sheet's value, flagged pending.
 export function applyMarks(sheet, marks = []) {
