@@ -59,3 +59,4 @@ form label { display: block; margin: 10px 0 4px; font-size: 14px; font-weight: b
 form input { width: 100%; font: inherit; padding: 8px; border-radius: 8px; border: 1px solid var(--line); background: var(--card); color: var(--ink); }
 .help { font-size: 13px; color: var(--muted); }
 .row { display: flex; gap: 8px; margin-top: 12px; }
+[hidden] { display: none !important; }

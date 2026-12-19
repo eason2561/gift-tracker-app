@@ -1,10 +1,10 @@
 // Gift dashboard: the next 90 days of occasions. The closest one in full (every gift and its
 // Ordered / Arrived / Wrapped / Given marks); later ones with Keep ideas and last year's gifts.
-import { dashboard, rowLink, applyMarks, withMark, FIELDS } from "./model.js?v=2026.12.19-2";
-import { fetchAll, cached, hasToken, saveMarks, saveCache } from "./github.js?v=2026.12.19-2";
-import { loadShared, saveShared, syncExpiry, expiryBanner, escapeHtml as h, TOKEN_HELP } from "./shared-auth.js?v=2026.12.19-2";
+import { dashboard, rowLink, sheetLink, applyMarks, withMark, FIELDS } from "./model.js?v=2026.12.19-3";
+import { fetchAll, cached, hasToken, saveMarks, saveCache } from "./github.js?v=2026.12.19-3";
+import { loadShared, saveShared, syncExpiry, expiryBanner, escapeHtml as h, TOKEN_HELP } from "./shared-auth.js?v=2026.12.19-3";
 
-export const APP_VERSION = "2026.12.19-2";
+export const APP_VERSION = "2026.12.19-3";
 const DAYS = 90;
 const view = document.getElementById("view");
 const status = document.getElementById("status");
@@ -107,7 +107,11 @@ function renderSettings() {
   document.getElementById("forget").addEventListener("click", () => { saveShared({ token: "" }); renderSettings(); });
 }
 
+const sheetBtn = document.getElementById("sheet");
 function route() {
+  const url = sheetLink(data?.sheet);
+  sheetBtn.hidden = !url;
+  if (url) sheetBtn.href = url;
   if (location.hash === "#/settings") renderSettings(); else renderHome();
 }
 

@@ -123,7 +123,12 @@ export function lastYear(person, occ, gifts, history) {
 export function rowLink(sheet, row) {
   if (!sheet?.spreadsheetId || !row?.row) return "";
   const gid = sheet.gid?.Gifts ?? 0;
-  return `https://docs.google.com/spreadsheets/d/${sheet.spreadsheetId}/edit#gid=${gid}&range=A${row.row}:K${row.row}`;
+  return `https://docs.google.com/spreadsheets/d/${sheet.spreadsheetId}/edit#gid=${gid}&range=A${row.row}:L${row.row}`;
+}
+
+// The whole sheet. The id comes from the private data, never from this published code.
+export function sheetLink(sheet) {
+  return sheet?.spreadsheetId ? `https://docs.google.com/spreadsheets/d/${sheet.spreadsheetId}/edit` : "";
 }
 
 // Everything the page shows, in one object.

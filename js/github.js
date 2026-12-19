@@ -1,6 +1,6 @@
 // Reads the dashboard's data through api.github.com only, with the token saved on this device
 // (shared with Keep, Fitness Log and Money through shared-auth.js).
-import { resolveToken } from "./shared-auth.js?v=2026.12.19-2";
+import { resolveToken } from "./shared-auth.js?v=2026.12.19-3";
 
 const API = "https://api.github.com";
 const CACHE = "gifts:data";
