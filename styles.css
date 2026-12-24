@@ -37,6 +37,11 @@ tr.who td.n { text-align: right; font-weight: normal; font-size: 12px; color: va
 td.g a { color: inherit; text-decoration: none; }
 td.g .code { font-weight: bold; font-variant-numeric: tabular-nums; }
 td.g a:hover { text-decoration: underline; }
+.from { display: block; font-size: 12px; font-weight: normal; color: var(--muted); }
+.from select { font: inherit; max-width: 75%; padding: 4px 0; border: 0; border-radius: 4px; background: var(--card); color: inherit; cursor: pointer; }
+.from.unset { color: var(--amb); }
+.from.pending { font-style: italic; }
+#f-from-else { margin-top: 6px; }
 tr.miss td.g, tr.miss td.g a { color: var(--red); font-weight: bold; }
 tr.done td.g { color: var(--muted); }
 .dot { display: inline-flex; align-items: center; justify-content: center; width: 18px; height: 18px; border-radius: 50%;

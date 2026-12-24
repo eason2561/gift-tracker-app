@@ -1,11 +1,11 @@
 // Gift dashboard: the next 90 days of occasions, each with its gifts (Ordered / Arrived / Wrapped /
 // Given), Keep ideas and last year's gifts; a form to add gifts given and received; all the ideas.
 import { dashboard, rowLink, sheetLink, applyMarks, withMark, mergeMarks, liveMarks, liveAdds, withAdds, implied, spent, parseIdeas,
-  giftFromIdea, removeIdea, fromShare, yearFor, plainName, sameOccasion, occasionsAhead, norm, FIELDS, FILTERS } from "./model.js?v=2026.12.22-1";
-import { fetchAll, cached, hasToken, saveJson, saveFile, saveCache, loadLocal, saveLocal, SOURCES } from "./github.js?v=2026.12.22-1";
-import { loadShared, saveShared, syncExpiry, expiryBanner, escapeHtml as h, TOKEN_HELP } from "./shared-auth.js?v=2026.12.22-1";
+  giftFromIdea, removeIdea, fromShare, yearFor, plainName, sameOccasion, occasionsAhead, norm, canSend, givers, FIELDS, FILTERS } from "./model.js?v=2026.12.24-1";
+import { fetchAll, cached, hasToken, saveJson, saveFile, saveCache, loadLocal, saveLocal, SOURCES } from "./github.js?v=2026.12.24-1";
+import { loadShared, saveShared, syncExpiry, expiryBanner, escapeHtml as h, TOKEN_HELP } from "./shared-auth.js?v=2026.12.24-1";
 
-export const APP_VERSION = "2026.12.22-1";
+export const APP_VERSION = "2026.12.24-1";
 const DAYS = 90;
 const CORE = ["Dave", "Joy", "Sam", "Lily", "Luke"];
 const $ = (id) => document.getElementById(id);
@@ -26,6 +26,7 @@ const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 const money = (n) => "$" + Math.round(n).toLocaleString("en-US");
 const recent = (s) => Date.now() - new Date(s) < 7 * 86400000;
 const pill = (n) => `<span class="days ${n < 0 ? "calm" : n <= 14 ? "red" : "amb"}">${n < 0 ? `${plural(-n, "day")} ago` : n === 0 ? "today" : plural(n, "day")}</span>`;
+const ELSE = "+else";             // the From list's "Someone else"
 const LABELS = { ordered: "Ordered", arrived: "Arrived", wrapped: "Wrapped", given: "Given", thanked: "Thank-you sent" };
 
 // The sheet with every waiting change on it, from this device and others.
@@ -34,7 +35,9 @@ function shown() {
   return withAdds(sheet, liveAdds(local.adds, data));
 }
 const waiting = () => mergeMarks(data?.marks, local.marks).length + (data ? liveAdds(local.adds, data).length : 0) + local.ideas.length;
-const unsent = () => [...local.marks, ...local.adds].filter((x) => !x.sent).length + local.ideas.length;
+const toSend = () => local.marks.filter((m) => !m.sent && canSend(m, data?.sheet));
+const held = () => local.marks.filter((m) => !m.sent && !canSend(m, data?.sheet)).length;   // From changes the sheet's script can't take yet
+const unsent = () => toSend().length + local.adds.filter((x) => !x.sent).length + local.ideas.length;
 
 // ---- Saving: changes gather for a moment, then go to GitHub in one commit per file. ----
 let timer = 0, flushing = null;
@@ -56,10 +59,10 @@ function flush() {
 async function doFlush() {
   if (!hasToken() || !unsent()) return;
   try {
-    const marks = local.marks.filter((m) => !m.sent), adds = local.adds.filter((a) => !a.sent);
+    const marks = toSend(), adds = local.adds.filter((a) => !a.sent);
     if (marks.length) {
       const m = marks[0];
-      const label = marks.length === 1 ? `${m.gift} (${m.for}, row ${m.row}) ${m.value ? "" : "not "}${m.field}` : `${marks.length} boxes tapped`;
+      const label = marks.length === 1 ? `${m.gift} (${m.for}, row ${m.row}) ${m.field === "from" ? `from ${m.value || "(blank)"}` : `${m.value ? "" : "not "}${m.field}`}` : `${marks.length} ${marks.some((x) => x.field === "from") ? "changes" : "boxes tapped"}`;
       const file = await saveJson(SOURCES.marks, (j) => ({ ...j, marks: mergeMarks(j.marks, marks.map(strip)), skipped: j.skipped || [] }), `Gift app: ${label}`);
       for (const x of marks) x.sent = true;
       if (data) { data.marks = file.marks; data.skipped = file.skipped; }
@@ -104,17 +107,22 @@ const box = (g, field) => {
   return `<button type="button" class="dot${on ? " on" : ""}${wait ? " pending" : ""}" data-tab="${h(g.tab || "")}" data-row="${g.row}" data-field="${field}"
     aria-pressed="${on}" aria-label="${h(g.gift)}, ${LABELS[field]}: ${on ? "yes" : "no"}${wait ? " (saving to the sheet)" : ""}">${on ? "&#10003;" : ""}</button>`;
 };
+// Who a gift is from, changed in place.
+const fromOptions = (gifts, current) => `<option value=""${current ? "" : " selected"}>choose…</option>` +
+  givers(gifts, current).map((n) => `<option value="${h(n)}"${n === current ? " selected" : ""}>${h(n)}</option>`).join("") + `<option value="${ELSE}">Someone else…</option>`;
+const fromPick = (g, gifts) => `<label class="from${g.from ? "" : " unset"}${"from" in (g.pending || {}) ? " pending" : ""}">from <select data-tab="${h(g.tab || "")}" data-row="${g.row}"
+  aria-label="${h(g.gift)}, from">${fromOptions(gifts, g.from)}</select></label>`;
 const rowId = (g) => g.id || `${g.tab || ""}:${g.row}`;
 
 function giftRow(g, sheet, o) {
   if (!g.gift) {
     return `<tr class="miss"><td class="g">Needs a gift</td><td class="wait" colspan="4"><button type="button" class="btn" data-act="fill" data-for="${h(g.for)}" data-occasion="${h(o.kind)}" data-year="${h(g.year)}">Add</button></td></tr>`;
   }
-  if (g.adding) return `<tr class="adding"><td class="g">${h(g.gift)}</td><td class="wait" colspan="4">going to the sheet</td></tr>`;
+  if (g.adding) return `<tr class="adding"><td class="g">${h(g.gift)}${g.from ? `<br><small>from ${h(g.from)}</small>` : ""}</td><td class="wait" colspan="4">going to the sheet</td></tr>`;
   const link = rowLink(sheet, g);
   const code = g.code ? `<span class="code">${h(g.code)}</span> ` : "";
   const name = code + (link ? `<a href="${h(link)}" target="_blank" rel="noopener">${h(g.gift)}</a>` : h(g.gift));
-  return `<tr class="${!g.ordered ? "miss" : g.given ? "done" : ""}"><td class="g">${name}</td>${FIELDS.map((f) => `<td class="m">${box(g, f)}</td>`).join("")}</tr>`;
+  return `<tr class="${!g.ordered ? "miss" : g.given ? "done" : ""}"><td class="g">${name}${fromPick(g, sheet.gifts)}</td>${FIELDS.map((f) => `<td class="m">${box(g, f)}</td>`).join("")}</tr>`;
 }
 
 function giftTable(o, sheet) {
@@ -151,12 +159,13 @@ function card(o, sheet) {
 const occasions = () => dashboard({ ...data, sheet: shown() }, new Date(), DAYS);
 
 function statusLine() {
-  const n = waiting();
+  const late = held(), n = waiting() - late;
   const adds = liveAdds(local.adds, data).length;
   const skipped = (data.skipped || []).filter((m) => recent(m.skipped || m.at)), failed = (data.done || []).filter((d) => d.error && recent(d.at));
   status.textContent = error || [
     unsent() ? "Saving…" : loading ? "Loading…" : `Updated ${fmtTime(data.sheet?.updated)}`,
     n && !unsent() ? `${plural(n, "change")} waiting for the sheet (about a minute)` : "",
+    late ? `${plural(late, "From change")} kept on this device until the sheet's new script is pasted in` : "",
     adds && !(data.sheet?.script >= 2) ? "Added gifts wait until the sheet's new script is pasted in" : "",
     skipped.length ? `${plural(skipped.length, "tap")} couldn't be matched to the sheet (rows moved): ${skipped.map((m) => m.gift).join(", ")}` : "",
     failed.length ? `Not added to the sheet: ${failed.map((d) => `${d.gift} (${d.error})`).join(", ")}` : "",
@@ -165,8 +174,8 @@ function statusLine() {
 }
 
 function renderHome() {
-  const list = occasions();
-  view.innerHTML = expiryBanner() + (list.length ? list.map((o) => card(o, data.sheet)).join("")
+  const list = occasions(), sheet = shown();
+  view.innerHTML = expiryBanner() + (list.length ? list.map((o) => card(o, sheet)).join("")
     : `<section class="card"><p class="empty">No occasions in the next ${DAYS} days.</p></section>`);
 }
 
@@ -231,7 +240,9 @@ function renderForm() {
     <label>For${got ? "" : " (more than one: a row each)"}</label>
     <div class="chips">${CORE.map((p) => chip("who", p, f.who.includes(p))).join("")}${got ? chip("who", "Family", f.who.includes("Family"), "All of us") : ""}</div>
     <input id="f-other" data-f="other" list="people" value="${h(f.other)}" placeholder="Someone else, full name" aria-label="For someone else">
-    <label for="f-from">From</label><input id="f-from" data-f="from" list="people" value="${h(f.from ?? usualFrom(f))}">
+    <label for="f-from">From</label>${got ? `<input id="f-from" data-f="from" list="people" value="${h(f.from ?? "")}">`
+      : `<select id="f-from" data-f="from">${fromOptions(shown().gifts, f.from ?? usualFrom(f))}</select>
+    <input id="f-from-else" data-f="from" list="people" placeholder="Full name" aria-label="From someone else" hidden>`}
     <datalist id="people">${names().filter((n) => !CORE.includes(n)).map((n) => `<option value="${h(n)}">`).join("")}</datalist>
     <div class="two"><div><label for="f-occasion">Occasion</label><select id="f-occasion" data-f="occasion">${[...kinds(), "Other"].map((k) => `<option${k === f.occasion ? " selected" : ""}>${h(k)}</option>`).join("")}</select></div>
     <div><label for="f-year">Year</label><input id="f-year" data-f="year" inputmode="numeric" value="${h(yearOf(f))}"></div></div>
@@ -271,11 +282,30 @@ view.addEventListener("input", (e) => {
   const k = e.target.dataset.f;
   if (!k || !form) return;
   form[k] = e.target.value;
+  if (e.target.id === "f-from" && form.kind === "gift") {
+    const other = $("f-from-else"), on = form.from === ELSE;
+    other.hidden = !on;
+    if (on) { form.from = other.value; other.focus(); }
+  }
   if (k === "occasion") { form.year = null; $("custom").hidden = form.occasion !== "Other"; }
   if (k === "occasion" || k === "other" || k === "custom") {   // the usual giver and year follow, unless typed in
     if (form.from === null) $("f-from").value = usualFrom(form);
     if (form.year === null) $("f-year").value = yearOf(form);
   }
+});
+// From, changed on a gift's own row.
+view.addEventListener("change", (e) => {
+  const el = e.target;
+  if (!el.matches(".from select") || !data) return;
+  const row = Number(el.dataset.row), tab = el.dataset.tab || undefined;
+  const g = shown().gifts.find((x) => !x.adding && x.row === row && (x.tab || undefined) === tab);
+  const value = el.value === ELSE ? (prompt(`Who is "${g?.gift}" from?`) || "").trim() || null : el.value;
+  if (g && value !== null && value !== g.from) {
+    local.marks = withMark(local.marks, { tab, row, gift: g.gift, for: g.for, field: "from", value, at: new Date().toISOString() });
+    error = "";
+    changed();
+  }
+  route();
 });
 view.addEventListener("submit", (e) => { if (e.target.id === "gift") { e.preventDefault(); submitForm(); } });
 
@@ -336,6 +366,7 @@ function route() {
 // After a load or save: never under someone's fingers in a form.
 function redraw() {
   if (location.hash === "#/settings") return;
+  if (data && document.activeElement?.matches(".from select")) return statusLine();   // its list may be open
   if (form && data && view.querySelector("#gift")) statusLine(); else route();
 }
 
@@ -355,6 +386,7 @@ async function load(quiet = false) {
     if (!quiet) error = e.message;
   }
   loading = false;
+  if (!error && unsent()) changed();   // From changes a new script can now take
   redraw();
   if (!quiet && await syncExpiry()) redraw();
 }

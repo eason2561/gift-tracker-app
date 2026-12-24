@@ -236,9 +236,24 @@ export function dashboard({ sheet, context, keepNote }, today = new Date(), days
 // names its tab ("Gifts 2026"), row, gift and person, so a row that moved is skipped rather than
 // ticking the wrong gift. "thanked" marks belong to a Received tab.
 export const FIELDS = ["ordered", "arrived", "wrapped", "given"];
-const ALL_FIELDS = [...FIELDS, "thanked"];
+const ALL_FIELDS = [...FIELDS, "from", "thanked"];   // "from" holds a name, the rest true or false
 const sameGift = (m, g) => (m.tab ?? g.tab) === g.tab && m.row === g.row && m.gift === g.gift && (m.for || "") === (g.for || "");
 const sameBox = (a, b) => a.field === b.field && sameGift(a, b);
+
+// The sheet's script copies From changes since version 3. An older one would drop them, so until
+// then they stay on this device.
+export const FROM_SCRIPT = 3;
+export const canSend = (mark, sheet) => mark.field !== "from" || sheet?.script >= FROM_SCRIPT;
+
+// The choices in a From list: the usual ones, then any other giver in the sheet, each once ("Dave &
+// Joy" is "Dave and Joy"). The current value is always there, spelled as it is.
+const USUAL = ["Dave and Joy", "Santa", "Dave", "Joy", "Sam", "Lily", "Luke"];
+export function givers(gifts, current = "") {
+  const key = (s) => norm(String(s).replace(/&/g, " and ")), out = current ? [current] : [];
+  for (const n of [...USUAL, ...(gifts || []).map((g) => g.from)]) if (n && !out.some((x) => key(x) === key(n))) out.push(n);
+  const at = (n) => { const i = USUAL.findIndex((u) => key(u) === key(n)); return i < 0 ? USUAL.length : i; };
+  return out.sort((a, b) => at(a) - at(b) || a.localeCompare(b));
+}
 
 // Ticking a box also ticks the ones that must be true first.
 export const implied = (field) => ({ arrived: ["ordered"], wrapped: ["ordered", "arrived"], given: ["ordered", "arrived"] })[field] || [];
